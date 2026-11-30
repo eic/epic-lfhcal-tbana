@@ -295,6 +295,7 @@ bool Analyses::Process(void){
   // extract pedestal from pure pedestal runs (internal triggers)
   if(ExtractPedestal){
     status=GetPedestal();
+    std::cout << "Starting Pedestal Extraction number " << std::endl << std::endl;
   }
   
   // extract pedestal from pure pedestal runs (internal triggers)
@@ -1015,6 +1016,7 @@ bool Analyses::ConvertOldRootFile2Root(void){
 bool Analyses::GetPedestal(void){
   std::cout<<"GetPedestal for maximium "<< setup->GetMaxCellID() << " cells" <<std::endl;
     
+  std::cout << "PERFORMING PEDESTAL EXTRACTION" << std::endl << std::endl;
   // Event loop to fill histograms & output tree
   std::cout << "N max layers: " << setup->GetNMaxLayer() << "\t columns: " <<  setup->GetNMaxColumn() << "\t row: " << setup->GetNMaxRow() << "\t module: " <<  setup->GetNMaxModule() << std::endl;
   if(TcalibIn) TcalibIn->GetEntry(0);
@@ -1081,6 +1083,49 @@ bool Analyses::GetPedestal(void){
   TH2D* hPedMeanHGvsLG          = new TH2D( "hPedMeanHGvsLG","Mean Ped High Gain vs Low Gain; #mu_{noise, HG} (arb. units); #mu_{noise, LG} (arb. units)", 500, 0, 250, 500, 0, 250);
   hPedMeanHGvsLG->SetDirectory(0);
   
+  ////////////////////////////////////////////////////////////////////////////////////////
+  // HEAR YE HEAR YE HERE BEGINS NATHAN'S CODE
+  std::cout << std::endl << std::endl << std::endl << std::endl << std::endl;
+  std::cout << "HEAR YE HEAR YE HERE THE LORD EMILY OF THE LAND HAS DECREED THIS TO BE THE PLACE WHERE YOU START" << std::endl << std::endl;
+
+  TCanvas* cFirstSampleIndv = new TCanvas("cFirstSampleIndv", "cFirstSampleIndv", 1200, 1200);
+  TCanvas* cOneEventIndv = new TCanvas("cOneEventIndv", "cOneEventIndv", 1200, 1200);
+  TCanvas* cFirstSample = new TCanvas("cFirstSample", "cFirstSample", 1200, 900);
+  TCanvas* cOneEvent = new TCanvas("cOneEvent", "cOneEvent", 1200, 900);
+  TCanvas* cTotal = new TCanvas("cTotal", "cTotal", 1200, 900);
+  cFirstSampleIndv->Divide(10,10);
+  cOneEventIndv->Divide(10,10);
+  cFirstSample->Divide(1,2);
+  cOneEvent->Divide(1,2);
+  cTotal->Divide(1,2);
+
+
+  /*
+  TH2D* hPedSigmaHGvsLG = new TH2D("hPedSigmaHGvsLG", "Avg ADC Ped vs Sigma First Sample (HVScan2); #sigma_{noise, FirstSample} (arb. units); #sigma_{noise, AvgPed} (arb. units)", 100, 0, 2.5, 100, 0.2, 0.35);
+  hPedSigmaHGvsLG->SetDirectory(0);
+
+  TH1D* hPedSigmaHG = new TH1D("hPedSigmaHG", "Sigma First Sample (HVScan2); #sigma_{noise, FirstSample} (arb. units); Counts", 100, 0, 3);
+  hPedSigmaHG->SetDirectory(0);
+
+  TH1D* hPedConstHG = new TH1D("hPedConstHG", "First Sample Pedestal; ADC (arb. units); Counts", 150, 0, 200);
+  hPedConstHG->SetDirectory(0);  
+
+  TH1D* hPedSigmaLG = new TH1D("hPedSigmaLG", "Avg ADC Ped (HVScan2); #sigma_{noise, AvgPed} (arb. units); Counts", 100, 0, 3);
+  hPedSigmaLG->SetDirectory(0);
+  */
+  
+
+  std::cout << std::endl << std::endl << std::endl << std::endl << std::endl;
+  std::cout << "AND THUS IS THE WILL OF EMILY POTTEBAUM" << std::endl << std::endl;
+
+  
+
+  //std::cout << hWaveFormBurns << std::endl;
+  //std::cout << hWaveForm << std::endl;
+
+
+  //////////////////////////////////////////////////////////////////////
+
   if (typeRO == ReadOut::Type::Caen) 
     std::cout << "Read-out type CAEN" << std::endl;
   else{
@@ -1092,7 +1137,7 @@ bool Analyses::GetPedestal(void){
   }
 
   
-  std::map<int,TileSpectra> hSpectra;
+  std::map<int, TileSpectra> hSpectra;
   std::map<int, TileSpectra>::iterator ithSpectra;	
 
   // create output file for histos
@@ -1103,8 +1148,14 @@ bool Analyses::GetPedestal(void){
 
   RootOutput->cd();
   
-  
-  for(int i=0; i<evts && i < maxEvents; i++){
+  std::vector<std::vector<int>> Burns_One_Event;
+  std::vector<std::vector<int>> Burns_First_Sample;
+  std::vector<std::vector<int>> Burns_Second_Sample;
+  std::vector<std::vector<int>> Burns_Third_Sample;
+  std::vector<int> entry = {};
+
+  //for(int i=0; i<evts && i < maxEvents; i++){
+  for(int i=0; i<evts && i <= 10; i++){  // change the maxEvents to 0 for LG and 19 for HG to compare sigmas
     TdataIn->GetEntry(i);
     if (i%5000 == 0&& i > 0 && debug > 0) std::cout << "Reading " <<  i << "/" << evts << " events"<< std::endl;
     for(int j=0; j<event.GetNTiles(); j++){
@@ -1157,12 +1208,336 @@ bool Analyses::GetPedestal(void){
         for (int k = 0; k < (int)(aTile->GetADCWaveform()).size(); k++ ){
           hspectraLGvsCellID->Fill(aTile->GetCellID(),aTile->GetADCWaveform().at(k));
         }
+      
+      if (i == 0) {
+        for (int k = 0; k < (int)(aTile->GetADCWaveform()).size(); k++ ){
+          entry = {i, j, k, aTile->GetADCWaveform().at(k)};
+          Burns_One_Event.push_back(entry);
+        }
+      }
+      
+      if (i <= 10){
+        for (int k = 0; k < (int)(aTile->GetADCWaveform()).size(); k++ ){
+          if (k == 0) {
+            entry = {i, j, k, aTile->GetADCWaveform().at(k)};
+            Burns_First_Sample.push_back(entry);
+          }
+          if (k == 1) {
+            entry = {i, j, k, aTile->GetADCWaveform().at(k)};
+            Burns_Second_Sample.push_back(entry);
+          }
+          if (k == 2) {
+            entry = {i, j, k, aTile->GetADCWaveform().at(k)};
+            Burns_Third_Sample.push_back(entry);
+          }
+        }
+      }
+        
       }
     }
     RootOutput->cd();
     TdataOut->Fill();
   }
+
+  /*
+  std::cout << "The size of this is " << Burns_First_Sample.size() << std::endl;
+  std::cout << "The size of this is " << Burns_One_Event.size() << std::endl;
+  for (const auto& row : Burns_First_Sample) {      
+    for (const auto& val : row) {     
+        std::cout << val << " "; 
+    }
+    std::cout << "\n"; 
+  }
+  */
+
+
+  int z=1;
+  std::vector<double> Burns_First_Sample_Ped;
+  std::vector<double> Burns_Second_Sample_Ped;
+  std::vector<double> Burns_Third_Sample_Ped;
+  std::vector<double> Burns_One_Event_Ped;
+  for (const auto& row : Burns_One_Event) {
+    for (const auto& val : row) {
+      if (!(z%4)) {
+        Burns_One_Event_Ped.push_back(val);   // this returns all pedestal values
+      }
+      ++z;
+    }
+  }
+
+  for (const auto& row : Burns_First_Sample) {
+    for (const auto& val : row) {
+      if (!(z%4)) {
+        Burns_First_Sample_Ped.push_back(val);   // this returns all pedestal values
+      }
+      ++z;
+    }
+  }
+  for (const auto& row : Burns_Second_Sample) {
+    for (const auto& val : row) {
+      if (!(z%4)) {
+        Burns_Second_Sample_Ped.push_back(val);   // this returns all pedestal values
+      }
+      ++z;
+    }
+  }
+  for (const auto& row : Burns_Third_Sample) {
+    for (const auto& val : row) {
+      if (!(z%4)) {
+        Burns_Third_Sample_Ped.push_back(val);   // this returns all pedestal values
+      }
+      ++z;
+    }
+  }
+
+  /*
+  std::cout << "The size of both are:  " << std::endl;
+  std::cout << "One Event:  " << Burns_One_Event_Ped.size() << std::endl;
+  std::cout << "First Sample:  " << Burns_One_Event_Ped.size() << std::endl;
+  for (int i=0; i<Burns_First_Sample_Ped.size(); i++) {
+    std::cout << Burns_First_Sample_Ped[i] << std::endl;
+  }
+  std::cout << "THIS IS A BREAK WEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE " << std::endl;
+  for (int i=0; i<Burns_One_Event_Ped.size(); i++) {
+    std::cout << Burns_One_Event_Ped[i] << std::endl;
+  }
+  */
+
+  // BURNS FITTING PEDESTAL 
   
+  TGraph* First_Sample_Graph[511];
+  TGraph* Second_Sample_Graph[511];
+  TGraph* Third_Sample_Graph[511];
+  TGraph* One_Event_Graph[511];
+  
+  //TH1D* hPedSigmaHG = new TH1D("hPedSigmaHG", "Sigma First Sample (HVScan2); #sigma_{noise, FirstSample} (arb. units); Counts", 100, 0, 3);
+
+  TH1D* One_Event_Mean_Hist = new TH1D("One_Event_Mean_Hist", "One Event Pedestal Mean (#mu_{noise, OneEvent}); ADC (arb. units); Counts", 70, 50, 120);
+  TH1D* One_Event_Sigma_Hist = new TH1D("One_Event_Sigma_Hist", "One Event Pedestal Sigma (#sigma_{noise, OneEvent}); ADC (arb. units); Counts", 99, -1, 3);
+  TH1D* First_Sample_Mean_Hist = new TH1D("First_Sample_Mean_Hist", "First Sample Pedestal Mean (#mu_{noise, FirstSample}); ADC (arb. units); Counts", 70, 50, 120);
+  TH1D* First_Sample_Sigma_Hist = new TH1D("First_Sample_Sigma_Hist", "First Sample Pedestal Sigma (#sigma_{noise, FirstSample}); ADC (arb. units); Counts", 99, -1, 3);
+  TH1D* Second_Sample_Mean_Hist = new TH1D("Second_Sample_Mean_Hist", "Second Sample Pedestal Mean (#mu_{noise, FirstSample}); ADC (arb. units); Counts", 70, 50, 120);
+  TH1D* Second_Sample_Sigma_Hist = new TH1D("Second_Sample_Sigma_Hist", "Second Sample Pedestal Sigma (#sigma_{noise, FirstSample}); ADC (arb. units); Counts", 99, -1, 3);
+  TH1D* Third_Sample_Mean_Hist = new TH1D("Third_Sample_Mean_Hist", "Third Sample Pedestal Mean (#mu_{noise, FirstSample}); ADC (arb. units); Counts", 70, 50, 120);
+  TH1D* Third_Sample_Sigma_Hist = new TH1D("Third_Sample_Sigma_Hist", "Third Sample Pedestal Sigma (#sigma_{noise, FirstSample}); ADC (arb. units); Counts", 99, -1, 3);
+
+  // fit both to a constant fit - using the same one
+  TF1* constFit = new TF1("constFit", "pol0", 0, 150);
+  constFit->SetLineWidth(2);
+  constFit->SetLineStyle(kDashed);
+  std::vector<std::vector<double>> One_Event_Parameters;
+  std::vector<std::vector<double>> First_Sample_Parameters;
+  std::vector<std::vector<double>> Second_Sample_Parameters;
+  std::vector<std::vector<double>> Third_Sample_Parameters;
+  std::vector<double> index;
+  cOneEventIndv->cd();
+  for (int i = 0; i < 11; i++) {
+    index.push_back(i);
+  }
+  int num=0;
+  std::cout << "Before filtering the size of One Event is " << Burns_One_Event_Ped.size() << std::endl;
+  for (int i=0; i<Burns_One_Event_Ped.size(); i++) {
+    if (Burns_One_Event_Ped[i-num] <= 10) {
+      std::cout << "Value " << i << " is less than 10... erasing..." << std::endl;
+      Burns_One_Event_Ped.erase(Burns_One_Event_Ped.begin() + (i-num));
+      ++num;
+    }
+  }
+  std::cout << "After filtering the size of One Event is " << Burns_One_Event_Ped.size() << std::endl << std::endl;
+  for (int i=0; i<Burns_One_Event_Ped.size(); i++) {
+    if (!(i%11)) {
+      //++burns_num;
+      cOneEventIndv->cd(i/11 + 1);
+      
+      One_Event_Graph[i/11] = new TGraph(11, index.data(), Burns_One_Event_Ped.data() + i);
+      One_Event_Graph[i/11]->SetTitle(Form("One Event Graph Tile %d", i/11 + 1));
+      One_Event_Graph[i/11]->GetXaxis()->SetTitle("Event Window (25 ns)");
+      One_Event_Graph[i/11]->GetYaxis()->SetTitle("Pedestal Value ADC (arbitrary units)");
+      One_Event_Graph[i/11]->GetYaxis()->SetRangeUser(50,120);
+      One_Event_Graph[i/11]->SetMarkerStyle(5);
+      One_Event_Graph[i/11]->Fit(constFit, "q");
+      One_Event_Parameters.push_back({constFit->GetParameter(0), constFit->GetParError(0)});
+      One_Event_Graph[i/11]->Draw("AP");
+      /*
+      One_Event_Graph[burns_num] = new TGraph(11, index.data(), Burns_One_Event_Ped.data() + i);
+      One_Event_Graph[burns_num]->SetTitle(Form("One Event Graph Tile %d", burns_num));
+      One_Event_Graph[burns_num]->GetXaxis()->SetTitle("Event Window (25 ns)");
+      One_Event_Graph[burns_num]->GetYaxis()->SetTitle("Pedestal Value ADC (arbitrary units)");
+      One_Event_Graph[burns_num]->SetMarkerStyle(5);
+      One_Event_Graph[burns_num]->Fit(constFit, "q");
+      One_Event_Graph[burns_num]->Draw("AP");
+      */
+    }
+  }
+
+  cFirstSampleIndv->cd();
+  num=0;
+  std::cout << "Before filtering the size of First Sample is " << Burns_First_Sample_Ped.size() << std::endl;
+  for (int i=0; i<Burns_First_Sample_Ped.size(); i++) {
+    if (Burns_First_Sample_Ped[i-num] <= 10) {
+      std::cout << "Value " << i << " is less than 10... erasing..." << std::endl;
+      Burns_First_Sample_Ped.erase(Burns_First_Sample_Ped.begin() + (i-num));
+      ++num;
+    }
+  }
+  std::cout << "After filtering the size of First Sample is " << Burns_First_Sample_Ped.size() << std::endl << std::endl;
+
+  num=0;
+  std::cout << "Before filtering the size of Second Sample is " << Burns_Second_Sample_Ped.size() << std::endl;
+  for (int i=0; i<Burns_Second_Sample_Ped.size(); i++) {
+    if (Burns_Second_Sample_Ped[i-num] <= 10) {
+      std::cout << "Value " << i << " is less than 10... erasing..." << std::endl;
+      Burns_Second_Sample_Ped.erase(Burns_Second_Sample_Ped.begin() + (i-num));
+      ++num;
+    }
+  }
+  std::cout << "After filtering the size of Second Sample is " << Burns_Second_Sample_Ped.size() << std::endl << std::endl;
+
+  num=0;
+  std::cout << "Before filtering the size of Third Sample is " << Burns_Third_Sample_Ped.size() << std::endl;
+  for (int i=0; i<Burns_Third_Sample_Ped.size(); i++) {
+    if (Burns_Third_Sample_Ped[i-num] <= 10) {
+      std::cout << "Value " << i << " is less than 10... erasing..." << std::endl;
+      Burns_Third_Sample_Ped.erase(Burns_Third_Sample_Ped.begin() + (i-num));
+      ++num;
+    }
+  }
+  std::cout << "After filtering the size of Third Sample is " << Burns_Third_Sample_Ped.size() << std::endl << std::endl;
+
+  for (int i=0; i<Burns_First_Sample_Ped.size(); i++) {
+    if (!(i%11)) {
+      //++burns_num;
+      cFirstSampleIndv->cd(i/11 + 1);
+      
+      First_Sample_Graph[i/11] = new TGraph(11, index.data(), Burns_First_Sample_Ped.data() + i);
+      First_Sample_Graph[i/11]->SetTitle(Form("First Sample Graph Tile %d", i/11 + 1));
+      First_Sample_Graph[i/11]->GetXaxis()->SetTitle("Event Window (25 ns)");
+      First_Sample_Graph[i/11]->GetYaxis()->SetTitle("Pedestal Value ADC (arbitrary units)");
+      First_Sample_Graph[i/11]->GetYaxis()->SetRangeUser(50,120);
+      First_Sample_Graph[i/11]->SetMarkerStyle(5);
+      First_Sample_Graph[i/11]->Fit(constFit, "q");
+      First_Sample_Parameters.push_back({constFit->GetParameter(0), constFit->GetParError(0)});
+      First_Sample_Graph[i/11]->Draw("AP");
+
+      Second_Sample_Graph[i/11] = new TGraph(11, index.data(), Burns_Second_Sample_Ped.data() + i);
+      Second_Sample_Graph[i/11]->SetTitle(Form("Second Sample Graph Tile %d", i/11 + 1));
+      Second_Sample_Graph[i/11]->GetXaxis()->SetTitle("Event Window (25 ns)");
+      Second_Sample_Graph[i/11]->GetYaxis()->SetTitle("Pedestal Value ADC (arbitrary units)");
+      Second_Sample_Graph[i/11]->GetYaxis()->SetRangeUser(50,120);
+      Second_Sample_Graph[i/11]->SetMarkerStyle(5);
+      Second_Sample_Graph[i/11]->Fit(constFit, "q");
+      Second_Sample_Parameters.push_back({constFit->GetParameter(0), constFit->GetParError(0)});
+      Second_Sample_Graph[i/11]->Draw("AP");
+
+      Third_Sample_Graph[i/11] = new TGraph(11, index.data(), Burns_Third_Sample_Ped.data() + i);
+      Third_Sample_Graph[i/11]->SetTitle(Form("Third Sample Graph Tile %d", i/11 + 1));
+      Third_Sample_Graph[i/11]->GetXaxis()->SetTitle("Event Window (25 ns)");
+      Third_Sample_Graph[i/11]->GetYaxis()->SetTitle("Pedestal Value ADC (arbitrary units)");
+      Third_Sample_Graph[i/11]->GetYaxis()->SetRangeUser(50,120);
+      Third_Sample_Graph[i/11]->SetMarkerStyle(5);
+      Third_Sample_Graph[i/11]->Fit(constFit, "q");
+      Third_Sample_Parameters.push_back({constFit->GetParameter(0), constFit->GetParError(0)});
+      Third_Sample_Graph[i/11]->Draw("AP");
+    }
+  }
+
+  for (int i=0; i<One_Event_Parameters.size();i++){
+    One_Event_Mean_Hist->Fill(One_Event_Parameters[i][0]);
+    One_Event_Sigma_Hist->Fill(One_Event_Parameters[i][1]);
+  }
+
+  for (int i=0; i<First_Sample_Parameters.size();i++){
+    First_Sample_Mean_Hist->Fill(First_Sample_Parameters[i][0]);
+    First_Sample_Sigma_Hist->Fill(First_Sample_Parameters[i][1]);
+    Second_Sample_Mean_Hist->Fill(Second_Sample_Parameters[i][0]);
+    Second_Sample_Sigma_Hist->Fill(Second_Sample_Parameters[i][1]);
+    Third_Sample_Mean_Hist->Fill(Third_Sample_Parameters[i][0]);
+    Third_Sample_Sigma_Hist->Fill(Third_Sample_Parameters[i][1]);
+  }
+  
+
+  cFirstSample->cd(1);
+  First_Sample_Mean_Hist->SetTitle("1st, 2nd, and 3rd Pedestal Means");
+  First_Sample_Mean_Hist->Draw();
+  Second_Sample_Mean_Hist->SetLineColor(kGreen);
+  Second_Sample_Mean_Hist->Draw("SAME");
+  Second_Sample_Mean_Hist->SetLineColor(kOrange);
+  Third_Sample_Mean_Hist->Draw("SAME");
+
+  TLegend* t3 = new TLegend(0.15, 0.75, 0.35, 0.85);
+	t3->AddEntry(First_Sample_Mean_Hist, "#mu of the First Sample", "l");
+  t3->AddEntry(Second_Sample_Mean_Hist, "#mu of the Second Sample", "l");
+  t3->AddEntry(Third_Sample_Mean_Hist, "#mu of the Third Sample", "l");
+  t3->Draw("SAME");
+
+  cFirstSample->cd(2);
+  First_Sample_Sigma_Hist->SetTitle("1st, 2nd, and 3rd Pedestal Sigmas");
+  First_Sample_Sigma_Hist->Draw();
+  Second_Sample_Mean_Hist->SetLineColor(kGreen);
+  Second_Sample_Sigma_Hist->Draw("SAME");
+  Second_Sample_Mean_Hist->SetLineColor(kOrange);
+  Third_Sample_Sigma_Hist->Draw("SAME");
+
+  TLegend* t4 = new TLegend(0.15, 0.75, 0.35, 0.85);
+	t4->AddEntry(First_Sample_Sigma_Hist, "#sigma of the First Sample", "l");
+  t4->AddEntry(Second_Sample_Sigma_Hist, "#sigma of the Second Sample", "l");
+  t4->AddEntry(Third_Sample_Sigma_Hist, "#sigma of the Third Sample", "l");
+  t4->Draw("SAME");
+
+  cOneEvent->cd(1);
+  One_Event_Mean_Hist->Draw();
+  cOneEvent->cd(2);
+  One_Event_Sigma_Hist->Draw();
+
+  TLegend* t = new TLegend(0.15, 0.75, 0.35, 0.85);
+	t->AddEntry(First_Sample_Mean_Hist, "#mu of the First Sample", "l");
+  t->AddEntry(Second_Sample_Mean_Hist, "#mu of the Second Sample", "l");
+  t->AddEntry(Third_Sample_Mean_Hist, "#mu of the Third Sample", "l");
+	t->AddEntry(One_Event_Mean_Hist, "#mu of the One Event", "l");
+
+  TLegend* t2 = new TLegend(0.15, 0.75, 0.35, 0.85);
+	t2->AddEntry(First_Sample_Sigma_Hist, "#sigma of the First Sample", "l");
+  t2->AddEntry(Second_Sample_Sigma_Hist, "#sigma of the Second Sample", "l");
+  t2->AddEntry(Third_Sample_Sigma_Hist, "#sigma of the Third Sample", "l");
+	t2->AddEntry(One_Event_Sigma_Hist, "#sigma of the One Event", "l");
+
+  cTotal->cd(1);
+  One_Event_Mean_Hist->SetTitle("#mu of Both Pedestal Methods");
+  One_Event_Mean_Hist->Draw();
+  First_Sample_Mean_Hist->SetLineColor(kGreen);
+  First_Sample_Mean_Hist->Draw("SAME");
+  Second_Sample_Mean_Hist->SetLineColor(kOrange);
+  Second_Sample_Mean_Hist->Draw("SAME");
+  Third_Sample_Mean_Hist->SetLineColor(kMagenta);
+  Third_Sample_Mean_Hist->Draw("SAME");
+  t->Draw("SAME");
+  cTotal->cd(2);
+  One_Event_Sigma_Hist->SetTitle("#sigma of Both Pedestal Methods");
+  One_Event_Sigma_Hist->Draw();
+  First_Sample_Sigma_Hist->SetLineColor(kGreen);
+  First_Sample_Sigma_Hist->Draw("SAME");
+  Second_Sample_Sigma_Hist->SetLineColor(kOrange);
+  Second_Sample_Sigma_Hist->Draw("SAME");
+  Third_Sample_Sigma_Hist->SetLineColor(kMagenta);
+  Third_Sample_Sigma_Hist->Draw("SAME");
+  t2->Draw("SAME");
+  cOneEventIndv->SaveAs("Burns_Stuff/OneEvent100_Tiles.pdf");
+  cFirstSampleIndv->SaveAs("Burns_Stuff/FirstSample100_Tiles.pdf");
+  cOneEvent->SaveAs("Burns_Stuff/OneEventMeanAndSigma.pdf");
+  cFirstSample->SaveAs("Burns_Stuff/FirstSampleMeanAndSigma.pdf");
+  cTotal->SaveAs("Burns_Stuff/FullOverlay.pdf");
+
+  /*
+  std::cout << "The size of this is " << One_Event_Parameters.size() << std::endl;
+  std::cout << "The size of this is " << First_Sample_Parameters.size() << std::endl;
+  for (const auto& row : One_Event_Parameters) {      
+    for (const auto& val : row) {     
+        std::cout << val << " "; 
+    }
+    std::cout << "\n"; 
+  }
+  */
+
   //==================================================================================
   // fit pedestal
   //==================================================================================
@@ -1174,6 +1549,7 @@ bool Analyses::GetPedestal(void){
     if ( debug > 2) std::cout << ((TString)setup->DecodeCellID(ithSpectra->second.GetCellID())).Data() << std::endl;
     // std::cerr << "Fitting noise for cell ID: " << ithSpectra->second.GetCellID() << std::endl;
     isGood=ithSpectra->second.FitNoise(parameters, yearData, false);
+
     if (!isGood && !(typeRO == ReadOut::Type::Hgcroc)) {
       std::cerr << "Noise fit failed for cell ID: " << ithSpectra->second.GetCellID() << std::endl;
       continue;
@@ -1215,17 +1591,31 @@ bool Analyses::GetPedestal(void){
       hspectraLGMeanVsLayer->SetBinError(hspectraLGMeanVsLayer->FindBin(layer,chInLayer), parameters[1]);
       hspectraLGSigmaVsLayer->SetBinContent(hspectraLGSigmaVsLayer->FindBin(layer,chInLayer), parameters[2]);
       hspectraLGSigmaVsLayer->SetBinError(hspectraLGSigmaVsLayer->FindBin(layer,chInLayer), parameters[3]);
-      
-      hPedMeanHGvsLG->Fill(parameters[4],parameters[0]);
+
     } else if (isGood2 && typeRO == ReadOut::Type::Hgcroc){
       hMeanPedLGvsCellID->SetBinContent(hMeanPedLGvsCellID->FindBin(cellID), calib.GetPedestalMeanL(cellID));
       hMeanPedLGvsCellID->SetBinError  (hMeanPedLGvsCellID->FindBin(cellID), calib.GetPedestalSigL(cellID));
       hspectraLGMeanVsLayer->SetBinContent(hspectraLGMeanVsLayer->FindBin(layer,chInLayer), calib.GetPedestalMeanL(cellID));
       hspectraLGMeanVsLayer->SetBinError(hspectraLGMeanVsLayer->FindBin(layer,chInLayer), calib.GetPedestalSigL(cellID));
       
-      hPedMeanHGvsLG->Fill(parameters[4],calib.GetPedestalMeanL(cellID));
+      // Burns Code Here!!
+      //hPedMeanHGvsLG->Fill(parameters[4], calib.GetPedestalMeanL(cellID));
+      //hPedSigmaHGvsLG->Fill(parameters[6], calib.GetPedestalSigL(cellID));
+      //hPedSigmaHG->Fill(parameters[6]);
+      //hPedSigmaLG->Fill(calib.GetPedestalSigL(cellID));
     }
   }
+
+  /*
+  std::cout << "Hey this is the data being applied to a constant fit" << std::endl;
+  for(int i=0;i<HG_constFitData.size();i++) {
+    std::cout << HG_constFitData[i] << std::endl;
+    hPedConstHG->Fill(i);
+  }
+
+  hPedConstHG->Fit(constFit);
+  double hPedSigmaHG_First20 = constFit->GetParameter(2);
+  */
 
   //==================================================================================
   // Write Root Files with pure data tree & histo output
@@ -1263,10 +1653,21 @@ bool Analyses::GetPedestal(void){
   hspectraHGMeanVsLayer->Write();
   hspectraHGSigmaVsLayer->Write();
   hPedMeanHGvsLG->Write();
+
+  //c1->Divide(1,2);
+  //c1->cd();
+  //hPedConstHG->Draw();
+  //c1->cd(2);
+  //hPedSigmaLG->Draw();
+  //c1->Update();
+  //c1->SaveAs("Burns_TEST_HGConstFit.png");
+  //c1->SaveAs("Burns_TEST.pdf");
+
+  
   if (typeRO == ReadOut::Type::Caen){
     hspectraLGvsCellID->Write();
     hMeanPedLGvsCellID->Write();
-    hspectraLGMeanVsLayer->Write();
+    hspectraLGMeanVsLayer->Write(); 
     hspectraLGSigmaVsLayer->Write();
   } else {
     hspectraLGvsCellID->Write("hAllADC_vsCellID");
