@@ -8,97 +8,60 @@
  */
 
 #include "TileTrend.h"
-#include "RooAddPdf.h"
-#include "RooArgList.h"
-#include "RooDataHist.h"
-#include "RooFit.h"
-#include "RooFitResult.h"
-#include "RooGaussian.h"
-#include "RooMsgService.h"
-#include "RooRealVar.h"
 #include <algorithm>
 #include <cmath>
-#include <memory>
 
 struct PeakInfo {
-  /// Fitted peak location along the histogram x-axis.
+  /// Peak location along the histogram x-axis.
   double xCenter = -999;
-  /// Gaussian full width at half maximum, derived from sigma.
+  /// Full width at half maximum, measured from the smoothed spectrum.
   double fwhm = -999;
-  /// Fitted Gaussian standard deviation.
+  /// Gaussian-equivalent sigma derived from the measured FWHM.
   double sigma = -999;
 };
 
 namespace {
 
 /**
- * @brief Temporarily suppress routine RooFit messages during a fit.
+ * @brief Find positive local maxima and measure their widths in a histogram.
  *
- * RooFit's global message threshold is restored when the guard leaves scope,
- * including when the fit exits early.
- */
-class RooFitMessageLevelGuard {
- public:
-  /**
-   * @brief Save RooFit's current global threshold and suppress INFO and WARNING output.
-   *
-   * The threshold is global to RooFit, so the guard is kept narrowly scoped to the
-   * fit call rather than changing the application's logging policy permanently.
-   */
-  RooFitMessageLevelGuard() : messageService(RooMsgService::instance()), previousLevel(messageService.globalKillBelow()) {
-    messageService.setGlobalKillBelow(RooFit::ERROR);
-  }
-
-  /**
-   * @brief Restore the RooFit message threshold that was active before construction.
-   */
-  ~RooFitMessageLevelGuard() {
-    messageService.setGlobalKillBelow(previousLevel);
-  }
-
- private:
-  /// Singleton service whose global message threshold is temporarily changed.
-  RooMsgService &messageService;
-  /// Original threshold to restore when this guard leaves scope.
-  RooFit::MsgLevel previousLevel;
-};
-
-/**
- * @brief Seed and fit Gaussian components for significant peaks in a histogram.
+ * A Gaussian kernel smooths the bin contents to reduce bin-to-bin fluctuations.
+ * Local maxima above the specified fraction of the smoothed maximum are kept, up
+ * to ten candidates. Edge bins are tested using their single in-range neighbor,
+ * allowing peaks at the histogram limits; their widths are necessarily truncated
+ * at the corresponding histogram boundary if a half-height crossing is outside it.
+ * For each candidate, the peak position is taken from the smoothed maximum and the
+ * FWHM is measured at its half-height crossings.
  *
- * A Gaussian-smoothed copy is used only to identify candidate local maxima; the
- * original histogram is fitted with a RooFit extended sum of Gaussian components.
- * Candidates below @p thresholdFraction times the smoothed maximum are ignored,
- * and at most ten candidates are fitted. Only successful fits and positive fitted
- * means are returned.
- *
- * @param hist Input histogram to fit.
- * @param smoothingSigmaBins Gaussian smoothing width, in histogram bins, used to seed candidates.
+ * @param hist Input histogram to analyze.
+ * @param smoothingSigmaBins Gaussian smoothing width in bins.
  * @param thresholdFraction Minimum candidate height as a fraction of the smoothed maximum.
- * @param peaks Output vector populated with fitted peak means, sigmas, and FWHM values.
- * @param cellID Detector cell identifier, used to make RooFit object names unique.
- * @param runNr Run number, used to make RooFit object names unique.
- * @param spectrumName Short spectrum label used in RooFit object names and errors.
- * @return True if the fit succeeds and at least one fitted peak has a positive mean.
+ * @param peaks Output vector populated with positive peak positions, FWHM values, and
+ * Gaussian-equivalent sigmas.
+ * @return True if at least one qualifying peak is found.
  */
-bool FitHistogramPeaks(const TH1D &hist, double smoothingSigmaBins, double thresholdFraction,
-                       std::vector<PeakInfo> &peaks, int cellID, int runNr, const char *spectrumName) {
-  // Peak seeding compares each bin to its neighbors, so histograms need at least
-  // one interior bin in addition to the two edge bins.
+bool FindHistogramPeaks(const TH1D &hist, double smoothingSigmaBins, double thresholdFraction,
+                        std::vector<PeakInfo> &peaks) {
   const int nBins = hist.GetNbinsX();
-  if (nBins < 3)
+  if (nBins < 3 || smoothingSigmaBins <= 0.0)
     return false;
 
-  // Smooth only for locating candidate peaks. The RooFit likelihood below still
-  // uses the original, unmodified histogram.
+  int firstPositiveBin = 1;
+  while (firstPositiveBin <= nBins && hist.GetXaxis()->GetBinCenter(firstPositiveBin) <= 0.0)
+    ++firstPositiveBin;
+  if (firstPositiveBin > nBins)
+    return false;
+
   const int smoothingRadius = static_cast<int>(std::ceil(3.0 * smoothingSigmaBins));
   std::vector<double> smoothed(nBins + 1, 0.0);
-  for (int bin = 1; bin <= nBins; ++bin) {
+
+  // Smooth only bins whose centers are above zero, honoring the positive-x lower bound.
+  for (int bin = firstPositiveBin; bin <= nBins; ++bin) {
     double weightedSum = 0.0;
     double weightSum = 0.0;
     for (int offset = -smoothingRadius; offset <= smoothingRadius; ++offset) {
       const int sourceBin = bin + offset;
-      if (sourceBin < 1 || sourceBin > nBins)
+      if (sourceBin < firstPositiveBin || sourceBin > nBins)
         continue;
       const double weight = std::exp(-0.5 * offset * offset / (smoothingSigmaBins * smoothingSigmaBins));
       weightedSum += weight * hist.GetBinContent(sourceBin);
@@ -108,22 +71,25 @@ bool FitHistogramPeaks(const TH1D &hist, double smoothingSigmaBins, double thres
       smoothed[bin] = weightedSum / weightSum;
   }
 
-  // Ignore underflow and overflow; only physical histogram bins seed the fit.
-  const double maxSmoothed = *std::max_element(smoothed.begin() + 1, smoothed.end());
+  const double maxSmoothed = *std::max_element(smoothed.begin() + firstPositiveBin, smoothed.end());
   if (maxSmoothed <= 0.0)
     return false;
 
-  // A candidate must clear the relative-height cut and be a local maximum;
-  // endpoints are excluded because they have no two-sided neighborhood.
+  // Test the positive-x boundary and upper edge against their one in-range neighbor.
   std::vector<int> peakBins;
   const double peakThreshold = thresholdFraction * maxSmoothed;
-  for (int bin = 2; bin < nBins; ++bin) {
-    if (smoothed[bin] > peakThreshold && smoothed[bin] > smoothed[bin - 1] &&
-        smoothed[bin] >= smoothed[bin + 1]) {
+  for (int bin = firstPositiveBin; bin <= nBins; ++bin) {
+    const bool isLocalMaximum =
+        (bin == firstPositiveBin && bin < nBins && smoothed[bin] > smoothed[bin + 1]) ||
+        (bin == nBins && smoothed[bin] > smoothed[bin - 1]) ||
+        (bin > firstPositiveBin && bin < nBins && smoothed[bin] > smoothed[bin - 1] &&
+         smoothed[bin] >= smoothed[bin + 1]);
+    if (isLocalMaximum && smoothed[bin] > peakThreshold) {
       peakBins.push_back(bin);
     }
   }
-  // Retain the ten strongest candidates, then restore their x-axis order for fitting.
+
+  // Keep the ten most prominent maxima, then restore their histogram order.
   std::sort(peakBins.begin(), peakBins.end(), [&smoothed](int left, int right) {
     return smoothed[left] > smoothed[right];
   });
@@ -133,105 +99,56 @@ bool FitHistogramPeaks(const TH1D &hist, double smoothingSigmaBins, double thres
   if (peakBins.empty())
     return false;
 
-  const double xMin = hist.GetXaxis()->GetXmin();
-  const double xMax = hist.GetXaxis()->GetXmax();
-  const double binWidth = hist.GetXaxis()->GetBinWidth(1);
-  const double total = hist.Integral();
-  if (total <= 0.0)
-    return false;
-
-  // RooDataHist binds the original histogram bins to the RooFit observable.
-  const TString observableName = Form("%sObservable_cell%d_run%d", spectrumName, cellID, runNr);
-  RooRealVar observable(observableName, spectrumName, xMin, xMax);
-  const TString dataName = Form("%sData_cell%d_run%d", spectrumName, cellID, runNr);
-  RooDataHist data(dataName, spectrumName, RooArgList(observable), &hist);
-
-  // RooArgList does not own its entries. Keep the RooFit variables and component
-  // PDFs alive through model construction and fitting.
-  RooArgList components;
-  RooArgList yields;
-  std::vector<std::unique_ptr<RooRealVar>> means;
-  std::vector<std::unique_ptr<RooRealVar>> sigmas;
-  std::vector<std::unique_ptr<RooRealVar>> componentYields;
-  std::vector<std::unique_ptr<RooGaussian>> gaussians;
-  means.reserve(peakBins.size());
-  sigmas.reserve(peakBins.size());
-  componentYields.reserve(peakBins.size());
-  gaussians.reserve(peakBins.size());
-
-  // Normalize candidate heights to allocate a starting yield for each component.
-  double peakHeightSum = 0.0;
-  for (int bin : peakBins)
-    peakHeightSum += smoothed[bin];
-
-  for (std::size_t i = 0; i < peakBins.size(); ++i) {
-    const double seed = hist.GetXaxis()->GetBinCenter(peakBins[i]);
-    // Restrict each mean to the region halfway to its neighboring peak seeds.
-    const double lowerBound =
-        i == 0 ? xMin : 0.5 * (seed + hist.GetXaxis()->GetBinCenter(peakBins[i - 1]));
-    const double upperBound =
-        i + 1 == peakBins.size() ? xMax : 0.5 * (seed + hist.GetXaxis()->GetBinCenter(peakBins[i + 1]));
-    const double sigmaMin = std::max(binWidth * 0.25, 1.e-6);
-    const double sigmaMax = std::max(sigmaMin * 1.01, std::min(xMax - xMin, upperBound - lowerBound));
-    const double sigmaInitial = std::max(sigmaMin, std::min(smoothingSigmaBins * binWidth, 0.5 * sigmaMax));
-    // Include cell, run, and peak index in names so RooFit objects cannot collide
-    // when many channels are fitted in one process.
-    const TString meanName = Form("%sMean_cell%d_run%d_peak%zu", spectrumName, cellID, runNr, i);
-    const TString sigmaName = Form("%sSigma_cell%d_run%d_peak%zu", spectrumName, cellID, runNr, i);
-    means.push_back(std::make_unique<RooRealVar>(meanName, "Peak mean", seed, lowerBound, upperBound));
-    sigmas.push_back(std::make_unique<RooRealVar>(sigmaName, "Peak sigma", sigmaInitial, sigmaMin, sigmaMax));
-
-    const TString gaussianName = Form("%sGaussian_cell%d_run%d_peak%zu", spectrumName, cellID, runNr, i);
-    gaussians.push_back(
-        std::make_unique<RooGaussian>(gaussianName, "Peak component", observable, *means.back(), *sigmas.back()));
-    components.add(*gaussians.back());
-
-    // Extended RooAddPdf takes component event yields, initialized in proportion
-    // to the smoothed candidate heights and bounded to avoid unphysical runaway fits.
-    const double initialYield = total * smoothed[peakBins[i]] / peakHeightSum;
-    const double maxYield = std::max(10.0 * total, 10.0 * initialYield);
-    const TString yieldName = Form("%sYield_cell%d_run%d_peak%zu", spectrumName, cellID, runNr, i);
-    componentYields.push_back(
-        std::make_unique<RooRealVar>(yieldName, "Peak yield", initialYield, 0.0, maxYield));
-    yields.add(*componentYields.back());
-  }
-
-  const TString modelName = Form("%sModel_cell%d_run%d", spectrumName, cellID, runNr);
-  // Use an extended sum so each Gaussian's yield is fitted independently.
-  RooAddPdf model(modelName, "Gaussian peak mixture", components, yields);
-  RooFitMessageLevelGuard messageLevelGuard;
-  // These spectra can be normalized per trigger and thus contain weighted bins;
-  // SumW2Error requests errors corrected for those bin weights.
-  std::unique_ptr<RooFitResult> fitResult(
-      model.fitTo(data, RooFit::Save(true), RooFit::PrintLevel(-1), RooFit::Warnings(false), RooFit::SumW2Error(true)));
-  if (!fitResult || fitResult->status() != 0) {
-    // Do not publish parameter values from a failed or missing minimization result.
-    std::cerr << "TileTrend::Eval" << spectrumName << "Peaks: RooFit failed for cell " << cellID << ", run " << runNr;
-    if (fitResult)
-      std::cerr << " with status " << fitResult->status();
-    std::cerr << std::endl;
-    return false;
-  }
-
   peaks.clear();
-  peaks.reserve(means.size());
-  for (std::size_t i = 0; i < means.size(); ++i) {
+  peaks.reserve(peakBins.size());
+  const double fwhmToSigma = 2.0 * std::sqrt(2.0 * std::log(2.0));
+
+  for (int peakBin : peakBins) {
+    const double halfMaximum = smoothed[peakBin] / 2.0;
+    int leftBin = peakBin;
+    int rightBin = peakBin;
+
+    // Walk outward until the smoothed spectrum reaches half of this peak's height.
+    while (leftBin > firstPositiveBin && smoothed[leftBin] > halfMaximum)
+      --leftBin;
+    while (rightBin < nBins && smoothed[rightBin] > halfMaximum)
+      ++rightBin;
+
+    // Clip a missing lower crossing to x=0 (or the histogram edge if it is higher).
+    double xLeft = std::max(0.0, hist.GetXaxis()->GetBinLowEdge(leftBin));
+    double xRight = hist.GetXaxis()->GetBinUpEdge(rightBin);
+
+    // Linearly interpolate between bin centers around the left half-height crossing.
+    if (leftBin < peakBin && leftBin < nBins) {
+      const double yLow = smoothed[leftBin];
+      const double yHigh = smoothed[leftBin + 1];
+      if (yHigh != yLow) {
+        const double fraction = (halfMaximum - yLow) / (yHigh - yLow);
+        const double xLow = hist.GetXaxis()->GetBinCenter(leftBin);
+        const double xHigh = hist.GetXaxis()->GetBinCenter(leftBin + 1);
+        xLeft = xLow + fraction * (xHigh - xLow);
+      }
+    }
+
+    // Linearly interpolate between bin centers around the right crossing.
+    if (rightBin > peakBin && rightBin > 1) {
+      const double yLow = smoothed[rightBin - 1];
+      const double yHigh = smoothed[rightBin];
+      if (yHigh != yLow) {
+        const double fraction = (halfMaximum - yLow) / (yHigh - yLow);
+        const double xLow = hist.GetXaxis()->GetBinCenter(rightBin - 1);
+        const double xHigh = hist.GetXaxis()->GetBinCenter(rightBin);
+        xRight = xLow + fraction * (xHigh - xLow);
+      }
+    }
+
     PeakInfo peak;
-    peak.xCenter = means[i]->getVal();
-    // These scans report physical positive-value peaks only.
-    if (peak.xCenter <= 0.0)
-      continue;
-    peak.sigma = sigmas[i]->getVal();
-    // For a Gaussian, FWHM = 2*sqrt(2*ln(2))*sigma.
-    peak.fwhm = 2.0 * std::sqrt(2.0 * std::log(2.0)) * peak.sigma;
+    peak.xCenter = hist.GetXaxis()->GetBinCenter(peakBin);
+    peak.fwhm = std::max(0.0, xRight - xLeft);
+    peak.sigma = peak.fwhm / fwhmToSigma;
     peaks.push_back(peak);
   }
-  if (peaks.empty())
-    return false;
-  std::sort(peaks.begin(), peaks.end(), [](const PeakInfo &left, const PeakInfo &right) {
-    return left.xCenter < right.xCenter;
-  });
-  return true;
+  return !peaks.empty();
 }
 
 }
@@ -685,11 +602,13 @@ bool TileTrend::FillHGCROCVals(double x, double tot) {
  * @param totSatN number of saturated TOT samples
  * @param nTOA number of TOA events
  * @param nSampToA number of samples firing TOA
+ * @param nSampTOT index of the first sample firing TOT
+ * @param nTOT number of samples firing TOT
  * @return true on success, false if extended mode unsupported
  */
 //===============================================================================
 bool TileTrend::FillInjectionDACVal(double x, double ped, double adc, double toa, double tot, int adcSatN, int totSatN,
-                                    int nTOA, int nSampToA) {
+                                    int nTOA, int nSampToA, int nSampTOT, int nTOT) {
   if (extended != 4) {
     std::cout << "This option Filling option isn't implemented for the current extended option" << std::endl;
     return false;
@@ -747,12 +666,95 @@ bool TileTrend::FillInjectionDACVal(double x, double ped, double adc, double toa
   if (nSampToA > MaxNSampTOA)
     MaxNSampTOA = nSampToA;
 
+  gTrendNSampTOT.AddPoint(x, nSampTOT);
+  gTrendNSampTOT.SetPointError(gTrendNSampTOT.GetN() - 1, 0., 0.);
+  if (nSampTOT < MinNSampTOT)
+    MinNSampTOT = nSampTOT;
+  if (nSampTOT > MaxNSampTOT)
+    MaxNSampTOT = nSampTOT;
+
+  gTrendNTOT.AddPoint(x, nTOT);
+  gTrendNTOT.SetPointError(gTrendNTOT.GetN() - 1, 0., 0.);
+  if (nTOT < MinNTOT)
+    MinNTOT = nTOT;
+  if (nTOT > MaxNTOT)
+    MaxNTOT = nTOT;
+
   gTrendNTOA.AddPoint(x, nTOA);
   gTrendNTOA.SetPointError(gTrendNTOA.GetN() - 1, 0., 0.);
   if (nTOA < MinNTOA)
     MinNTOA = nTOA;
   if (nTOA > MaxNTOA)
     MaxNTOA = nTOA;
+
+  return true;
+}
+
+//===============================================================================
+/**
+ * FillInjectionDACTOTVal: record only TOA- and TOT-related DAC scan metrics.
+ * This is useful when the pedestal and ADC trends are filled by a separate path.
+ *
+ * @return true on success, false if extended mode is unsupported
+ */
+//===============================================================================
+bool TileTrend::FillInjectionDACTOTVal(double x, double toa, double tot, int totSatN, int nTOA,
+                                       int nSampToA, int nSampTOT, int nTOT) {
+  if (extended != 4) {
+    std::cout << "TileTrend::FillInjectionDACTOTVal() is only supported for extended==4 mode." << std::endl;
+    return false;
+  }
+
+  gTrendTOA.AddPoint(x, toa);
+  gTrendTOA.SetPointError(gTrendTOA.GetN() - 1, 0., 0.);
+  if (toa < MinTOA)
+    MinTOA = toa;
+  if (toa > MaxTOA)
+    MaxTOA = toa;
+
+  gTrendTOT.AddPoint(x, tot);
+  gTrendTOT.SetPointError(gTrendTOT.GetN() - 1, 0., 0.);
+  if (tot < MinTOT)
+    MinTOT = tot;
+  if (tot > MaxTOT)
+    MaxTOT = tot;
+  if (MaxTOT > 4095)
+    MaxTOT = 4095;
+
+  gTrendTOTSaturated.AddPoint(x, totSatN);
+  gTrendTOTSaturated.SetPointError(gTrendTOTSaturated.GetN() - 1, 0., 0.);
+  if (totSatN < MinTOTsat)
+    MinTOTsat = totSatN;
+  if (totSatN > MaxTOTsat)
+    MaxTOTsat = totSatN;
+
+  gTrendNSampTOA.AddPoint(x, nSampToA);
+  gTrendNSampTOA.SetPointError(gTrendNSampTOA.GetN() - 1, 0., 0.);
+  if (nSampToA < MinNSampTOA)
+    MinNSampTOA = nSampToA;
+  if (nSampToA > MaxNSampTOA)
+    MaxNSampTOA = nSampToA;
+
+  gTrendNTOA.AddPoint(x, nTOA);
+  gTrendNTOA.SetPointError(gTrendNTOA.GetN() - 1, 0., 0.);
+  if (nTOA < MinNTOA)
+    MinNTOA = nTOA;
+  if (nTOA > MaxNTOA)
+    MaxNTOA = nTOA;
+
+  gTrendNSampTOT.AddPoint(x, nSampTOT);
+  gTrendNSampTOT.SetPointError(gTrendNSampTOT.GetN() - 1, 0., 0.);
+  if (nSampTOT < MinNSampTOT)
+    MinNSampTOT = nSampTOT;
+  if (nSampTOT > MaxNSampTOT)
+    MaxNSampTOT = nSampTOT;
+
+  gTrendNTOT.AddPoint(x, nTOT);
+  gTrendNTOT.SetPointError(gTrendNTOT.GetN() - 1, 0., 0.);
+  if (nTOT < MinNTOT)
+    MinNTOT = nTOT;
+  if (nTOT > MaxNTOT)
+    MaxNTOT = nTOT;
 
   return true;
 }
@@ -1208,7 +1210,7 @@ bool TileTrend::DrawTOA(TString opt) {
 
 //===============================================================================
 /**
- * DrawNSampTOA: draw number of samples firing TOA trend graph.
+ * DrawNSampTOA: draw sample number in which TOA was fired trend graph.
  */
 bool TileTrend::DrawNSampTOA(TString opt) {
   gTrendNSampTOA.Draw(opt.Data());
@@ -1217,10 +1219,28 @@ bool TileTrend::DrawNSampTOA(TString opt) {
 
 //===============================================================================
 /**
- * DrawNTOA: draw number of TOA events trend graph.
+ * DrawNSampTOT: draw sample number in which TOT was fired trend graph.
+ */
+bool TileTrend::DrawNSampTOT(TString opt) {
+  gTrendNSampTOT.Draw(opt.Data());
+  return true;
+}
+
+//===============================================================================
+/**
+ * DrawNTOA: draw number of times TOA was fired events trend graph.
  */
 bool TileTrend::DrawNTOA(TString opt) {
   gTrendNTOA.Draw(opt.Data());
+  return true;
+}
+
+//===============================================================================
+/**
+ * DrawNTOT: draw number of times TOT was fired trend graph.
+ */
+bool TileTrend::DrawNTOT(TString opt) {
+  gTrendNTOT.Draw(opt.Data());
   return true;
 }
 
@@ -1276,7 +1296,9 @@ bool TileTrend::SetLineColor(uint col) {
     gTrendADCSaturated.SetLineColor(col);
     gTrendTOA.SetLineColor(col);
     gTrendNSampTOA.SetLineColor(col);
+    gTrendNSampTOT.SetLineColor(col);
     gTrendNTOA.SetLineColor(col);
+    gTrendNTOT.SetLineColor(col);
     gTrendTOT.SetLineColor(col);
     gTrendTOTSaturated.SetLineColor(col);
   }
@@ -1326,7 +1348,9 @@ bool TileTrend::SetMarkerColor(uint col) {
     gTrendADCSaturated.SetMarkerColor(col);
     gTrendTOA.SetMarkerColor(col);
     gTrendNSampTOA.SetMarkerColor(col);
+    gTrendNSampTOT.SetMarkerColor(col);
     gTrendNTOA.SetMarkerColor(col);
+    gTrendNTOT.SetMarkerColor(col);
     gTrendTOT.SetMarkerColor(col);
     gTrendTOTSaturated.SetMarkerColor(col);
   }
@@ -1376,7 +1400,9 @@ bool TileTrend::SetMarkerStyle(uint col) {
     gTrendADCSaturated.SetMarkerStyle(col);
     gTrendTOA.SetMarkerStyle(col);
     gTrendNSampTOA.SetMarkerStyle(col);
+    gTrendNSampTOT.SetMarkerStyle(col);
     gTrendNTOA.SetMarkerStyle(col);
+    gTrendNTOT.SetMarkerStyle(col);
     gTrendTOT.SetMarkerStyle(col);
     gTrendTOTSaturated.SetMarkerStyle(col);
   }
@@ -1423,7 +1449,9 @@ bool TileTrend::SetXAxisTitle(TString title) {
     gTrendADCSaturated.GetXaxis()->SetTitle(title.Data());
     gTrendTOA.GetXaxis()->SetTitle(title.Data());
     gTrendNSampTOA.GetXaxis()->SetTitle(title.Data());
+    gTrendNSampTOT.GetXaxis()->SetTitle(title.Data());
     gTrendNTOA.GetXaxis()->SetTitle(title.Data());
+    gTrendNTOT.GetXaxis()->SetTitle(title.Data());
     gTrendTOT.GetXaxis()->SetTitle(title.Data());
     gTrendTOTSaturated.GetXaxis()->SetTitle(title.Data());
   }
@@ -1474,7 +1502,9 @@ void TileTrend::Sort() {
     gTrendADCSaturated.Sort();
     gTrendTOA.Sort();
     gTrendNSampTOA.Sort();
+    gTrendNSampTOT.Sort();
     gTrendNTOA.Sort();
+    gTrendNTOT.Sort();
     gTrendTOT.Sort();
     gTrendTOTSaturated.Sort();
   }
@@ -1538,7 +1568,9 @@ bool TileTrend::Write(TFile *f) {
     gTrendADCSaturated.Write();
     gTrendTOA.Write();
     gTrendNSampTOA.Write();
+    gTrendNSampTOT.Write();
     gTrendNTOA.Write();
+    gTrendNTOT.Write();
     gTrendTOT.Write();
     gTrendTOTSaturated.Write();
   }
@@ -1597,7 +1629,9 @@ bool TileTrend::Write() {
     gTrendADCSaturated.Write();
     gTrendTOA.Write();
     gTrendNSampTOA.Write();
+    gTrendNSampTOT.Write();
     gTrendNTOA.Write();
+    gTrendNTOT.Write();
     gTrendTOT.Write();
     gTrendTOTSaturated.Write();
   }
@@ -1743,7 +1777,9 @@ void TileTrend::PrintMinMaxRanges() {
   std::cout << "TOA :\t" << MinTOA << "\t" << MaxTOA << std::endl;
   std::cout << "n TOA :\t" << MinNSampTOA << "\t" << MaxNSampTOA << std::endl;
   std::cout << "nSample TOA :\t" << MinNSampTOA << "\t" << MaxNSampTOA << std::endl;
+  std::cout << "nSample TOT :\t" << MinNSampTOT << "\t" << MaxNSampTOT << std::endl;
   std::cout << "n TOA :\t" << MinNTOA << "\t" << MaxNTOA << std::endl;
+  std::cout << "n TOT :\t" << MinNTOT << "\t" << MaxNTOT << std::endl;
   std::cout << "=================================================" << std::endl;
 }
 
@@ -1810,6 +1846,10 @@ TGraphErrors *TileTrend::GetTrendingBasedOnOption(int option) {
     return GetNSampTOA();
   else if (option == 36)
     return GetNTOA();
+  else if (option == 37)
+    return GetNSampTOT();
+  else if (option == 38)
+    return GetNTOT();
   else
     return nullptr;
   return nullptr;
@@ -1973,6 +2013,16 @@ void TileTrend::GetMinMaxBasedOnOptionAndCompare(int option, Double_t &min, Doub
       min = GetMinNTOA();
     if (max < GetMaxNTOA())
       max = GetMaxNTOA();
+  } else if (option == 37) {
+    if (min > GetMinNSampTOT())
+      min = GetMinNSampTOT();
+    if (max < GetMaxNSampTOT())
+      max = GetMaxNSampTOT();
+  } else if (option == 38) {
+    if (min > GetMinNTOT())
+      min = GetMinNTOT();
+    if (max < GetMaxNTOT())
+      max = GetMaxNTOT();
   } else if (option == 50) {
     if (min > GetMinADCmax())
       min = GetMinADCmax();
@@ -2098,14 +2148,12 @@ double TileTrend::GetFuncZeroLGFit() {
 };
 
 /**
- * @brief Fit Gaussian peak components to the stored per-run TOT spectra.
+ * @brief Find and measure peaks in the stored per-run TOT spectra.
  *
- * Each histogram is fitted independently. The shared peak fitter smooths the spectrum
- * to seed at most ten candidate peaks, then fits a simultaneous Gaussian mixture to
- * the original histogram. Only successful fits with positive fitted means are kept.
- * The mean is added to the TOT trend graph at the selected run coordinate, and the
- * fitted FWHM is stored as its y uncertainty. The minimum and maximum peak positions
- * are updated as points are added.
+ * Each spectrum is smoothed to locate up to ten significant local maxima. Their
+ * positions and half-height widths are added to the TOT trend graph; the width is
+ * stored as the y uncertainty. Only peaks with positive x positions are considered.
+ * The minimum and maximum peak positions are updated as points are added.
  *
  * @param option Selects the trend x coordinate: run number by default, voltage for 1,
  * energy for 5, or temperature for 6.
@@ -2133,12 +2181,12 @@ void TileTrend::EvalTotPeaks(int option) {
         xAxis = GetTemp(indexRun);
     }
 
-    // A smoothing width of two bins and a 5% relative cut define TOT candidates.
+    // A smoothing width of two bins and a 5% relative-height cut define TOT peaks.
     std::vector<PeakInfo> peaks;
-    if (!FitHistogramPeaks(h, 2.0, 0.05, peaks, CellID, runNr, "TOT"))
+    if (!FindHistogramPeaks(h, 2.0, 0.05, peaks))
       continue;
 
-    // Add each fitted component as a point; store FWHM as the vertical error.
+    // Add each peak as a point; store its measured FWHM as the vertical error.
     if (debug > 0)
       std::cout << "Run Nr. " << runNr << " has " << peaks.size() << " peaks\n";
     for (const auto &p : peaks) {
@@ -2158,14 +2206,12 @@ void TileTrend::EvalTotPeaks(int option) {
 }
 
 /**
- * @brief Fit Gaussian peak components to the stored per-run HG spectra.
+ * @brief Find and measure peaks in the stored per-run high-gain spectra.
  *
- * Each histogram is fitted independently. The shared peak fitter smooths the spectrum
- * to seed at most ten candidate peaks, then fits a simultaneous Gaussian mixture to
- * the original histogram. Only successful fits with positive fitted means are kept.
- * The mean is added to the ADC-maximum trend graph at the selected run coordinate,
- * and the fitted FWHM is stored as its y uncertainty. The minimum and maximum peak
- * positions are updated as points are added.
+ * Each spectrum is smoothed to locate up to ten significant local maxima. Their
+ * positions and half-height widths are added to the ADC-maximum trend graph; the
+ * width is stored as the y uncertainty. Only peaks with positive x positions are
+ * considered. The minimum and maximum peak positions are updated as points are added.
  *
  * @param option Selects the trend x coordinate: run number by default, voltage for 1,
  * energy for 5, or temperature for 6.
@@ -2193,12 +2239,12 @@ void TileTrend::EvalADCPeaks(int option) {
         xAxis = GetTemp(indexRun);
     }
 
-    // A wider smoothing width is used for ADC spectra; candidate cut remains 5%.
+    // A wider smoothing width is used for ADC spectra; the relative-height cut is 5%.
     std::vector<PeakInfo> peaks;
-    if (!FitHistogramPeaks(h, 4.0, 0.05, peaks, CellID, runNr, "ADC"))
+    if (!FindHistogramPeaks(h, 4.0, 0.05, peaks))
       continue;
 
-    // Add each fitted component as a point; store FWHM as the vertical error.
+    // Add each peak as a point; store its measured FWHM as the vertical error.
     if (debug > 0)
       std::cout << "Run Nr. " << runNr << " has " << peaks.size() << " peaks\n";
     for (const auto &p : peaks) {

@@ -1134,9 +1134,18 @@ bool CalibSampleParser::ProcessAndPlotWaveformsDAC(){
       }
       int nTOA      = 0;
       int nSampTOA  = 0;
+      int nSampTOT  = 0;
+      int nTOT      = 0;
       for (int k = 0; k < (int)temp_toaWaveform.size(); k++ ){
         if (temp_toaWaveform[k] > 0 ) nTOA++;
         if (nSampTOA == 0 && temp_toaWaveform[k] > 0)  nSampTOA = k;
+      }
+      for (int k = 0; k < (int)temp_totWaveform.size(); k++ ){
+        if (temp_totWaveform[k] > 0) {
+          if (nTOT == 0)
+            nSampTOT = k;
+          nTOT++;
+        }
       }
       
       
@@ -1156,11 +1165,11 @@ bool CalibSampleParser::ProcessAndPlotWaveformsDAC(){
         RootOutputHist->cd();
       }
       if (ithTrend!=hTrend.end()){
-        ithTrend->second.FillInjectionDACVal  ( event.GetBeamEnergy(), ped, adc, toa, tot, adcSatN, totSatN, nTOA, nSampTOA);
+        ithTrend->second.FillInjectionDACVal  ( event.GetBeamEnergy(), ped, adc, toa, tot, adcSatN, totSatN, nTOA, nSampTOA, nSampTOT, nTOT);
       } else {
         RootOutputHist->cd("IndividualCells");
         hTrend[aTile->GetCellID()]=TileTrend(aTile->GetCellID(),debug, 4);
-        hTrend[aTile->GetCellID()].FillInjectionDACVal  ( event.GetBeamEnergy(), ped, adc, toa, tot, adcSatN, totSatN, nTOA, nSampTOA);
+        hTrend[aTile->GetCellID()].FillInjectionDACVal  ( event.GetBeamEnergy(), ped, adc, toa, tot, adcSatN, totSatN, nTOA, nSampTOA, nSampTOT, nTOT);
       }
     }
   }
@@ -1199,7 +1208,9 @@ bool CalibSampleParser::ProcessAndPlotWaveformsDAC(){
   panelPlot.PlotTrending(hTrend, 33, minE,maxE, outputDirPlots, "TOTSat", "pdf", it->second, 1 );
   panelPlot.PlotTrending(hTrend, 34, minE,maxE, outputDirPlots, "TOA", "pdf", it->second, 1 );
   panelPlot.PlotTrending(hTrend, 35, minE,maxE, outputDirPlots, "nSampToA", "pdf", it->second, 1 );
-  panelPlot.PlotTrending(hTrend, 35, minE,maxE, outputDirPlots, "nTOA", "pdf", it->second, 1 );
+  panelPlot.PlotTrending(hTrend, 36, minE,maxE, outputDirPlots, "nTOA", "pdf", it->second, 1 );
+  panelPlot.PlotTrending(hTrend, 37, minE,maxE, outputDirPlots, "nSampTOT", "pdf", it->second, 1 );
+  panelPlot.PlotTrending(hTrend, 38, minE,maxE, outputDirPlots, "nTOT", "pdf", it->second, 1 );
   
   // close files
   RootOutputHist->Close();

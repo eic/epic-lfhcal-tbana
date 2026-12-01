@@ -100,7 +100,9 @@ class TileTrend: public TObject{
       InitTrendGraph(gTrendADCSaturated, Form("TrendADCSaturatedCellID%d",CellID), "# samples ADC_{sat}", kRed);
       InitTrendGraph(gTrendTOA, Form("TrendTOACellID%d",CellID), "TOA (arb. units)", kRed);
       InitTrendGraph(gTrendNSampTOA, Form("TrendNSampleTOACellID%d",CellID), "# sample TOA fired", kRed);
+      InitTrendGraph(gTrendNSampTOT, Form("TrendNSampleTOTCellID%d",CellID), "First sample TOT fired", kRed);
       InitTrendGraph(gTrendNTOA, Form("TrendNTOACellID%d",CellID), "# TOA fired", kRed);
+      InitTrendGraph(gTrendNTOT, Form("TrendNTOTCellID%d",CellID), "# TOT samples fired", kRed);
       InitTrendGraph(gTrendTOT, Form("TrendTOTCellID%d",CellID), "TOT (arb. units)", kRed);
       InitTrendGraph(gTrendTOTSaturated, Form("TrendTOTSaturatedCellID%d",CellID), "# samples TOT_{sat}", kRed);
     }
@@ -211,7 +213,22 @@ class TileTrend: public TObject{
   /**
    * @brief Fill DAC-specific injection values for the HGCROC trend plots.
    */
-  bool FillInjectionDACVal  ( double x, double ped, double adc, double toa, double tot, int adcSatN = 0, int totSatN = 0, int nTOA = 0, int nSampToA = 0) ;
+  bool FillInjectionDACVal  ( double x, double ped, double adc, double toa, double tot, int adcSatN = 0, int totSatN = 0, int nTOA = 0, int nSampToA = 0, int nSampTOT = 0, int nTOT = 0) ;
+
+  /**
+   * @brief Fill only TOA- and TOT-related DAC injection trends.
+   * @param x DAC scan coordinate.
+   * @param toa TOA value for the scan point.
+   * @param tot TOT value for the scan point.
+   * @param totSatN Number of saturated TOT samples.
+   * @param nTOA Number of nonzero TOA samples.
+   * @param nSampToA Index of the first nonzero TOA sample.
+   * @param nSampTOT Index of the first nonzero TOT sample.
+   * @param nTOT Number of nonzero TOT samples.
+   * @return True when the values are recorded in DAC mode.
+   */
+  bool FillInjectionDACTOTVal(double x, double toa, double tot, int totSatN = 0,
+                              int nTOA = 0, int nSampToA = 0, int nSampTOT = 0, int nTOT = 0);
 
   /**
    * @brief Add HGCROC per-run timing values to the trend object.
@@ -273,8 +290,12 @@ class TileTrend: public TObject{
   bool DrawTOA        (TString);
   /** @brief Draw the number-of-samples-TOA trend graph. */
   bool DrawNSampTOA   (TString);
+  /** @brief Draw the number-of-samples-TOT trend graph. */
+  bool DrawNSampTOT   (TString);
   /** @brief Draw the number-of-TOA events trend graph. */
   bool DrawNTOA       (TString);
+  /** @brief Draw the number-of-TOT-samples trend graph. */
+  bool DrawNTOT       (TString);
   /**
    * @brief Build a legible per-run label string for plot legends.
    * @param info Metadata associated with the run.
@@ -394,7 +415,9 @@ class TileTrend: public TObject{
   inline double GetMaxTOA() const       {return MaxTOA;};
   inline double GetMaxTOASpec() const   {return MaxTOASpec;};
   inline double GetMaxNSampTOA() const  {return MaxNSampTOA;};
+  inline double GetMaxNSampTOT() const  {return MaxNSampTOT;};
   inline double GetMaxNTOA() const      {return MaxNTOA;};
+  inline double GetMaxNTOT() const      {return MaxNTOT;};
   inline double GetMinADCmax() const    {return MinADCmax;};
   inline double GetMinADCsat() const    {return MinADCsat;};
   inline double GetMinTOT() const       {return MinTOT;};
@@ -403,7 +426,9 @@ class TileTrend: public TObject{
   inline double GetMinTOA() const       {return MinTOA;};
   inline double GetMinTOASpec() const   {return MinTOASpec;};
   inline double GetMinNSampTOA() const  {return MinNSampTOA;};
+  inline double GetMinNSampTOT() const  {return MinNSampTOT;};
   inline double GetMinNTOA() const      {return MinNTOA;};
+  inline double GetMinNTOT() const      {return MinNTOT;};
    
   inline double GetMaxInjADC() const {return MaxInjADC;};
   inline double GetMaxInjTOA() const {return MaxInjTOA;};
@@ -453,7 +478,9 @@ class TileTrend: public TObject{
   inline TGraphErrors* GetTOTsat()    {return &gTrendTOTSaturated;};
   inline TGraphErrors* GetTOA()       {return &gTrendTOA;};
   inline TGraphErrors* GetNSampTOA()  {return &gTrendNSampTOA;};
+  inline TGraphErrors* GetNSampTOT()  {return &gTrendNSampTOT;};
   inline TGraphErrors* GetNTOA()      {return &gTrendNTOA;};
+  inline TGraphErrors* GetNTOT()      {return &gTrendNTOT;};
   
   /**
    * @brief Fit the run-by-run scale trend with the configured model.
@@ -562,6 +589,8 @@ class TileTrend: public TObject{
   TGraphErrors gTrendNTOA;
   TGraphErrors gTrendTOT;
   TGraphErrors gTrendTOTSaturated;
+  TGraphErrors gTrendNSampTOT;
+  TGraphErrors gTrendNTOT;
   
   TF1 fitHGScale  ;
   TF1 fitLGScale  ;
@@ -598,7 +627,9 @@ class TileTrend: public TObject{
   double MaxTOA       =0.;
   double MaxTOASpec   =0.;
   double MaxNSampTOA  =0.;
+  double MaxNSampTOT  =0.;
   double MaxNTOA      =0.;
+  double MaxNTOT      =0.;
 
   double MinLGped    =9999.;
   double MinHGped    =9999.;
@@ -629,7 +660,9 @@ class TileTrend: public TObject{
   double MinTOA       =9999.;
   double MinTOASpec   =9999.;
   double MinNSampTOA  =9999.;
+  double MinNSampTOT  =9999.;
   double MinNTOA      =9999.;
+  double MinNTOT      =9999.;
   
   bool fittedHG       = false;
   bool fittedLG       = false;

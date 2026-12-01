@@ -57,6 +57,9 @@ if [ $2 = "toaPhase" ]; then
   elif [ $3 = "SetD" ]; then
     runNrPed='178'
     runs='179 180 181 182 183 184 185 186 187'
+  elif [ $3 = "RF4" ]; then
+    runNrPed='002'
+    runs='003'
   fi
   for runNr in $runs; do 
     ./DataPrep -d 1 -f -i $dataDirRaw/rawHGCROC_$runNr.root -o $dataDirOut/rawHGCROC_toaPhase_$runNr.root -O $PlotBaseDir/ToAPhaseExtraction/Run$runNr -r $runList -g $dataDirOut/rawHGCROC_wPed_$runNrPed.root #-F png
