@@ -88,12 +88,31 @@ elif [ $2 == "ParamScan" ]; then
   done
 
 
-elif [ $2 == "FullSetC" ]; then
-  echo "Stripping FullSet C"
-
-elif [ $2 == "FullSetD" ]; then
-  echo "Stripping FullSet C"
-
+elif [ $2 == "copyFinalToRepo" ]; then
+  cp $dataDirOut/calib_Final_194.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_44V.root
+  cp $dataDirOut/calib_Final_194_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_44V.txt
+  cp $dataDirOut/calib_Final_195.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_43V.root
+  cp $dataDirOut/calib_Final_195_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_43V.txt
+  cp $dataDirOut/calib_Final_196.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_43V_5.root
+  cp $dataDirOut/calib_Final_196_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_43_5V.txt
+  cp $dataDirOut/calib_Final_197.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_44V_5.root
+  cp $dataDirOut/calib_Final_197_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_44_5V.txt
+  cp $dataDirOut/calib_Final_198.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_45V.root
+  cp $dataDirOut/calib_Final_198_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_45V.txt
+  cp $dataDirOut/calib_Final_199.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_45_5V.root
+  cp $dataDirOut/calib_Final_199_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_45_5V.txt
+  cp $dataDirOut/calib_Final_200.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_46V.root
+  cp $dataDirOut/calib_Final_200_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_46V.txt
+  cp $dataDirOut/calib_Final_201.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_42V.root
+  cp $dataDirOut/calib_Final_201_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_42V.txt
+  cp $dataDirOut/calib_Final_202.root   ../calibrations/TB2026/calib_SPS-H2_HVScan_42_5V.root
+  cp $dataDirOut/calib_Final_202_calib.txt  ../calibrations/TB2026/calib_SPS-H2_HVScan_42_5V.txt
+  
+  runs="FullSetB_1 FullSetB_2 FullSetC_1 FullSetC_2 FullSetC_3 FullSetD_1 FullSetD_2 FullSetE_1 FullSetE_2 FullSetE_3 FullSetF_1 FullSetF_2 FullSetG_1 FullSetG_2 FullSetG_1        "
+  for runNr in $runs; do
+    cp $dataDirOut/calib_Final_Muon_$runNr.root  ../calibrations/TB2026/calib_SPS-H2_$runNr.root
+    cp $dataDirOut/calib_Final_Muon_$runNr\_calib.txt  ../calibrations/TB2026/calib_SPS-H2_$runNr.txt
+  done  
 fi
 
 

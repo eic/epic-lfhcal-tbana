@@ -158,6 +158,7 @@ bool ComparisonWaveform::ProcessWaveformCompare(void){
   
   std::vector<RunInfo> runList;
   
+  
   // ******************************************************************************************
   // Iterate over all entries (runs) in the calib tree
   // ******************************************************************************************
@@ -223,6 +224,18 @@ bool ComparisonWaveform::ProcessWaveformCompare(void){
       std::cout << "reading hist file: " <<RootInputNames[nRun].Data() << " expanded list setting: " << expandedList << std::endl;
       tempFile      = new TFile(RootInputNames[nRun].Data(),"READ");
     }
+    
+    TH2D* hSampleTOAvsCellID      = nullptr; 
+    TH2D* hSampleTOTVsCellID      = nullptr;
+    TH2D* hNZTOAvsCellID          = nullptr;
+    TH2D* hNZTOTVsCellID          = nullptr;
+    TH2D* hSampleMaxADCvsCellID   = nullptr;
+
+    hSampleTOAvsCellID      = (TH2D*)tempFile->Get("hSampleTOAvsCellID");
+    hSampleTOTVsCellID      = (TH2D*)tempFile->Get("hSampleTOTVsCellID");
+    hNZTOAvsCellID          = (TH2D*)tempFile->Get("hNZTOAvsCellID");
+    hNZTOTVsCellID          = (TH2D*)tempFile->Get("hNZTOTVsCellID");
+    hSampleMaxADCvsCellID   = (TH2D*)tempFile->Get("hSampleMaxADCvsCellID");
     
     // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     // Loop over all cells in the calib object for trending plots
@@ -450,7 +463,7 @@ bool ComparisonWaveform::ProcessWaveformCompare(void){
     panelSingleTile.PlotTrending(trend, 50, Xmin,Xmax, OutputNameDirPlots, "TileTOTandADCmax", plotSuffix, commonRunInfo, ExtPlot );
     panelSingleTile.PlotRunOverlayProfile(trend, nRun, 1, -25, 25*commonRunInfo.samples, -10, 1324, OutputNameDirPlots, "TileWaveOverlay", plotSuffix, commonRunInfo, ExtPlot);
     panelSingleTile.PlotRunOverlaySpectra(trend, nRun, 0, 0, 4148, OutputNameDirPlots, "TileADCSpectra", plotSuffix, commonRunInfo, ExtPlot, debug, 0);
-    //panelSingleTile.PlotRunOverlaySpectra(trend, nRun, 2, 0, 4148, OutputNameDirPlots, "TileTOTSpectra", plotSuffix, commonRunInfo, ExtPlot, debug, 0);
+    panelSingleTile.PlotRunOverlaySpectra(trend, nRun, 2, 0, 4148, OutputNameDirPlots, "TileTOTSpectra", plotSuffix, commonRunInfo, ExtPlot, debug, 0);
     panelSingleTile.PlotRunOverlaySpectra(trend, nRun, 3, 0, 1024, OutputNameDirPlots, "TileTOASpectra", plotSuffix, commonRunInfo, ExtPlot, debug, 0);
     
   }
